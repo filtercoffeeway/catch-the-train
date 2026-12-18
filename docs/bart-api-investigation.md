@@ -240,3 +240,12 @@ several users), and its BART data is a re-publication of BART's own feed.
   trains with a "Cancelled Trip" marker. In a one-line "which train do I catch" summary, dropping them is
   clearer than printing an unmarked time. Covered by `tests/test_bart.py::test_live_summary_skips_cancelled_trains`.
 - The data source was **not** switched. That's the follow-up in §4.
+
+## 6. Follow-up: implemented
+
+The §4 "minimal" approach is now in place (`gtfs.py`, `realtime.py`, `predict.py`; planner, alerts and bot
+updated): predicted departure/arrival for trains in the next 90 min, late trains still offered, cancellations
+and broken transfers dropped, eBART matched by platform and nearest time, alerts keyed on the timetable
+departure, and the live line in clock times for the first leg only. A1, A2, A3, A4, A5, A6 and A7 are addressed,
+and so is the §3b 7:41 vs 7:44 PM case (a one-transfer search over the static timetable replaces a transfer
+itinerary when a later departure arrives no later).

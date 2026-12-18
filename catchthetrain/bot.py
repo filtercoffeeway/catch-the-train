@@ -312,7 +312,7 @@ class CommuteBot:
         leave_at = at(now, int(hhmm[:2]), int(hhmm[2:])) if hhmm else now
         opts, errs = [], []
         try:
-            opts = await self.planner.to_home(p, leave_at, st, n)
+            opts = await self.planner.to_home(p, leave_at, st, n, now)
         except Exception as e:  # noqa: BLE001 — surface API failures to the user
             errs.append(str(e))
         head = f"🏠 Heading home — car at {station_name(st)} ({st})"
@@ -340,30 +340,37 @@ class CommuteBot:
     def _detail(self, p: Profile, direction: str, o: Option, lead: str) -> str:
         t = o.trip
         heads = " → ".join(t.heads)
+        ride = (f"{train_time(t.depart, t.planned_depart)} → {station_name(t.dest)} "
+                f"{train_time(t.arrive, t.planned_arrive)} ({heads}){' 📡' if t.live else ''}")
+        changes = "".join(f"\n  🔁 Change at {station_name(a.dest)}: arrive {fmt_t(a.arrive)}, "
+                          f"{b.head or 'next'} train {fmt_t(b.depart)}" for a, b in zip(t.legs, t.legs[1:]))
         if direction == "office":
             return (f"{lead} home {fmt_t(o.leave)}\n"
                     f"  🚗 {mins(o.drive)} min → {station_name(o.station)}, 🚶 {mins(p.park_walk)} min to platform\n"
-                    f"  🚆 {fmt_t(t.depart)} → {station_name(p.office_station)} {fmt_t(t.arrive)} ({heads})\n"
+                    f"  🚆 {ride}{changes}\n"
                     f"  🏢 Office ~{fmt_t(o.arrive)}")
         return (f"{lead} office {fmt_t(o.leave)}\n"
-                f"  🚆 {station_name(t.orig)} {fmt_t(t.depart)} → {station_name(o.station)} {fmt_t(t.arrive)} ({heads})\n"
+                f"  🚆 {station_name(t.orig)} {ride}{changes}\n"
                 f"  🚗 {mins(o.drive)} min drive → home ~{fmt_t(o.arrive)}")
 
     def _line(self, direction: str, o: Option) -> str:
+        train = train_time(o.trip.depart, o.trip.planned_depart)
         if direction == "office":
-            return f"• Leave {fmt_t(o.leave)} → {o.station} {fmt_t(o.trip.depart)} train → office {fmt_t(o.arrive)}"
-        return f"• Leave {fmt_t(o.leave)} → {fmt_t(o.trip.depart)} train → home ~{fmt_t(o.arrive)}"
+            return f"• Leave {fmt_t(o.leave)} → {o.station} {train} train → office {fmt_t(o.arrive)}"
+        return f"• Leave {fmt_t(o.leave)} → {train} train → home ~{fmt_t(o.arrive)}"
 
     async def _live(self, o: Option) -> str | None:
-        """Real-time departures at the boarding station when the train is close."""
-        if o.trip.depart - self.now() > LIVE_WINDOW:
+        """Real-time departures at the boarding station when the train is close, for the first leg's
+        direction only, as clock times so the line stays correct however late the message is read."""
+        now = self.now()
+        if o.trip.depart - now > LIVE_WINDOW:
             return None
         try:
-            s = await self.planner.bart.live_summary(o.trip.orig, o.trip.heads)
+            s = await self.planner.bart.live_summary(o.trip.orig, o.trip.heads[:1], now)
         except Exception as e:  # noqa: BLE001 — live data is optional
             log.warning("live: %s", e)
             return None
-        return f"\n📡 Live at {station_name(o.trip.orig)} — {s}" if s else None
+        return f"\n📡 Live at {station_name(o.trip.orig)} as of {fmt_t(now)} — {s}" if s else None
 
     # ---- time-to-leave alerts ----
 
@@ -405,6 +412,15 @@ class CommuteBot:
             reply_markup=keyboard(("🚗 I'm leaving", go), ("🔕 Not today", f"skip|{direction}")))
         st.alerted.append(alerts.key(direction, o))
         self.store.save(chat, st)
+
+
+def train_time(t: datetime, planned: datetime) -> str:
+    """The (predicted) time, plus the timetable time when they're 2+ min apart: "8:06 PM (+3 late, sched 8:03)".
+    Smaller gaps are BART's usual ~1 min prediction offset and would only add noise."""
+    late = mins(t - planned)
+    if abs(late) < 2:
+        return fmt_t(t)
+    return f"{fmt_t(t)} ({late:+d} {'late' if late > 0 else 'early'}, sched {fmt_t(planned).split()[0]})"
 
 
 def _done_note(action: str, direction: str, station: str = "") -> str:

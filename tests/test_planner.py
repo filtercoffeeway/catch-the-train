@@ -30,7 +30,7 @@ class FakeBart:
             "CIVC": [(hm(15, 5), hm(15, 40)), (hm(15, 20), hm(15, 55))],
         }
 
-    async def depart(self, orig, dest, at, after=4):
+    async def depart(self, orig, dest, at, after=4, before=0):
         return [Trip(orig, dest, d, a, ["Richmond"]) for d, a in self.trips[orig] if d >= at]
 
 

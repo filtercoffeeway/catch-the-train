@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 
 import httpx
 from telegram import Update
@@ -10,7 +11,10 @@ from telegram.ext import Application
 from . import config
 from .bart import Bart
 from .bot import COMMANDS, CommuteBot
+from .gtfs import TimetableSource
 from .planner import Planner
+from .predict import Predictor
+from .realtime import Realtime
 from .state import Store
 
 
@@ -22,10 +26,15 @@ def main() -> None:
     cfg = config.load()
     http = httpx.AsyncClient(timeout=20)
     store = Store(cfg.db_path)
-    bot = CommuteBot(cfg, Planner(Bart(cfg.bart_key, cfg.tz, http)), store)
+    # Static GTFS is cached next to the DB so restarts don't re-download it.
+    timetable = TimetableSource(http, cfg.tz, os.path.join(os.path.dirname(os.path.abspath(cfg.db_path)),
+                                                           "google_transit.zip"))
+    predictor = Predictor(timetable, Realtime(http, cfg.tz))
+    bot = CommuteBot(cfg, Planner(Bart(cfg.bart_key, cfg.tz, http), predictor), store)
 
     async def post_init(app: Application) -> None:
         await app.bot.set_my_commands(COMMANDS)
+        timetable.current()  # start loading the timetable in the background
 
     async def post_shutdown(app: Application) -> None:
         await http.aclose()
