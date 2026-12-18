@@ -92,6 +92,8 @@ class Bart:
                     continue
                 times = []
                 for est in one_or_many(etd.get("estimate")):
+                    if est.get("cancelflag") == "1":  # cancelled trains stay in the feed (bart.gov flags them)
+                        continue
                     m = est.get("minutes", "")
                     m = m if m == "Leaving" else f"{m}m"
                     delay = int(est.get("delay") or 0)

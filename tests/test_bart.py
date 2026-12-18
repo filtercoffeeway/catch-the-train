@@ -38,3 +38,22 @@ def test_sched_parses_single_and_multi_leg_trips():
     assert trips[0].heads == ["Richmond"]
     assert trips[1].arrive == datetime(2026, 9, 22, 0, 31, tzinfo=TZ)
     assert trips[1].heads == ["Daly City", "SFO"]
+
+
+def test_live_summary_skips_cancelled_trains():
+    payload = {"root": {"station": {"abbr": "UCTY", "etd": [
+        {"destination": "Richmond", "abbreviation": "RICH", "estimate": [
+            {"minutes": "Leaving", "delay": "238", "cancelflag": "1"},
+            {"minutes": "12", "delay": "0", "cancelflag": "0"},
+            {"minutes": "20", "delay": "130", "cancelflag": "0"},
+        ]},
+        {"destination": "Berryessa", "abbreviation": "BERY", "estimate":
+            {"minutes": "5", "delay": "0", "cancelflag": "1"}},
+    ]}}}
+
+    async def run():
+        transport = httpx.MockTransport(lambda req: httpx.Response(200, json=payload))
+        async with httpx.AsyncClient(transport=transport) as http:
+            return await Bart("k", TZ, http).live_summary("UCTY", [])
+
+    assert asyncio.run(run()) == "Richmond: 12m, 20m (+2 late)"
