@@ -136,6 +136,38 @@ ssh myserver journalctl -u catchthetrain -f                 # follow live while 
 
 Back up `catchthetrain.db` to keep users' settings.
 
+### Optional: log BART's live feed during the evening rush
+To measure how far live predictions drift from the timetable, a separate logger saves BART's
+GTFS-Realtime TripUpdates feed (`https://api.bart.gov/gtfsrt/tripupdate.aspx`, no key) once a minute,
+17:00–19:59 Pacific, Mon–Fri. It's a systemd timer plus a oneshot service, running as `catchthetrain`
+and independent of the bot.
+```bash
+deploy/deploy.sh bravo --feedlog                          # install + enable the timer (rerunnable)
+ssh bravo systemctl list-timers catchthetrain-feedlog.timer
+ssh bravo journalctl -u catchthetrain-feedlog --since today
+```
+Once enabled, plain `deploy/deploy.sh bravo` runs keep the timer's unit files up to date.
+To stop logging: `ssh bravo sudo systemctl disable --now catchthetrain-feedlog.timer`.
+
+- Snapshots are raw protobuf: `/var/lib/catchthetrain/feedlog/YYYY-MM-DD/HHMMSS.pb` (Pacific time, ~20 KB each,
+  ~3.5 MB per day). Each run deletes day folders older than 30 days.
+- Settings, in `deploy/catchthetrain-feedlog.service` / `.timer`: `FEEDLOG_DIR`, `FEEDLOG_KEEP_DAYS`, and
+  `FEEDLOG_DAYS` (weekdays, Monday = 0, default `0-4`). Change commute days in both `FEEDLOG_DAYS` and the timer's `OnCalendar`.
+  The timer's schedule ends in `America/Los_Angeles`, so it works whatever the server's time zone is.
+  `--only-in-window` makes the service skip runs outside the window anyway.
+- Network errors are logged as warnings. That minute is skipped and the run exits 0.
+- Manual one-off: `python -m catchthetrain.feedlog --dir ./feedlog`.
+
+Analyse a day (predicted − scheduled minutes per train, for eastbound Civic Center departures and Union City
+arrivals from Bay Fair). Decoding needs the optional extra:
+```bash
+rsync -a bravo:/var/lib/catchthetrain/feedlog/ ./feedlog/     # the folder is readable by root/catchthetrain only; use sudo rsync if needed
+pip install -e '.[feedlog]'
+python -m catchthetrain.feedanalyze feedlog/2026-12-18                      # fetches BART's current static GTFS
+python -m catchthetrain.feedanalyze feedlog/2026-12-18 --gtfs google_transit.zip
+```
+Use the static GTFS that was current on the logged day. BART republishes it when schedules change.
+
 ## How it works
 ```
  Telegram  ◄── long polling (outbound HTTPS only) ──  bot process (Raspberry Pi / VM)
@@ -167,6 +199,8 @@ catchthetrain/
   alerts.py     which alert windows are open, and when an alert is due
   state.py      SQLite store: profiles, car location, today's alert progress
   bot.py        commands, buttons, wizard, alert job, message formatting
+  feedlog.py    standalone GTFS-Realtime snapshot logger (systemd timer)
+  feedanalyze.py  per-train predicted-vs-timetable report from logged snapshots
 tests/
-deploy/         systemd unit
+deploy/         deploy script, systemd units (bot, feed logger timer)
 ```

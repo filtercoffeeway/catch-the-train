@@ -1,0 +1,12 @@
+[Unit]
+Description=Snapshot BART's GTFS-Realtime feed every minute, 17:00-19:59 Pacific, Mon-Fri
+
+[Timer]
+# The trailing time zone makes this Pacific time whatever the Pi's own zone is (systemd >= 235).
+OnCalendar=Mon..Fri *-*-* 17..19:*:00 America/Los_Angeles
+AccuracySec=1s
+Persistent=false
+Unit=catchthetrain-feedlog.service
+
+[Install]
+WantedBy=timers.target
