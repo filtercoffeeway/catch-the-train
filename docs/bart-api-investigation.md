@@ -15,6 +15,9 @@ _2026-12-17. Prompted by "train timing seems to be off sometimes; bart.gov shows
 - **Recommendation:** keep the timetable for planning further ahead, but overlay **BART's own GTFS-Realtime
   TripUpdates feed** (no key, regenerated on every request, per-trip absolute timestamps, cancellations)
   for trains in the next ~90 min. 511.org adds nothing for BART-only use and has a 60 req/h default limit.
+- **Evening CIVC → UCTY (the trip the user reports):** the route choices are right, but eastbound evening
+  trains run late and the bot's leave-office time, home ETA and alerts all use the timetable. After 7:33 PM
+  every trip has a transfer, and a late first leg can break it unseen. See §3b.
 - One clear app-side bug was fixed in this branch: cancelled trains were shown in the "📡 Live" line.
 
 ---
@@ -119,6 +122,69 @@ Observations:
 predictions that back `etd.aspx`, and GTFS-RT is a different encoding of those predictions. Confidence is
 **high** that bart.gov and ETD share a backend, because the numbers were identical. I can't see BART's servers,
 so I can't say whether the page calls `etd.aspx` itself or reads an internal source upstream of it.
+
+---
+
+## 3b. The evening commute: Civic Center → Union City
+
+The user mostly sees the problem on this trip, so I checked it separately.
+
+### What the bot plans (legacy `sched.aspx`, Fri 2026-12-18)
+
+| Leave CIVC | Arrive UCTY | Route |
+|---|---|---|
+| 5:13, 5:33, 5:53 … 7:13, **7:33 PM** | +47 min | Direct green-line train "SF / OAK Airport / Berryessa", every 20 min |
+| 7:41, 8:01, 8:21 … PM | +62 min | Blue "Dublin/Pleasanton" train → **transfer at Bay Fair** (16 min wait) → orange "Berryessa" train |
+
+I checked these against the GTFS timetable with a one-transfer search over every CIVC departure from 5:00 to 9:30 PM.
+The legacy planner's choices are reasonable. The 7:33 PM direct is the last one, and after it every
+itinerary arrives at the earliest possible time. One small difference: a 7:44 PM Richmond train with a
+12th St transfer reaches UCTY at the same 8:43 PM as the bot's 7:41 PM plan, so the bot tells you to leave the
+office ~3 min earlier than needed. Neither the route choice nor the timetable data is the problem.
+
+### What real time looked like (GTFS-RT, Thu 2026-12-17 ~21:55, against the timetable)
+
+| Station | Train | Timetable | Predicted | Off by |
+|---|---|---|---|---|
+| CIVC | Antioch | 21:55 | 22:04:06 | **+9.1 min** |
+| CIVC | Dublin/Pleasanton | 22:05 | 22:07:31 | +2.5 min |
+| CIVC | Antioch / Dublin (later trains) | — | — | +0.8 to +1.9 min |
+| 12TH | Antioch | 21:52 | 22:05:13 | **+13.2 min** |
+| UCTY | Berryessa (orange) | 22:03 | 22:06:06 | +3.1 min |
+| UCTY | others | — | — | +0.9 to +1.2 min |
+
+Even off-peak, eastbound trains leaving SF were running 1–13 minutes behind the timetable. I couldn't sample
+the 5–7 PM peak from this session (it was ~10 PM), but evening peak is when transbay trains bunch and run late.
+
+### Why the evening trip is hit hardest
+
+1. **Eastbound evening trains from SF are the ones most often late**, and the bot ignores real time (A1).
+   `to_home` (`planner.py:76-85`) still says "leave office at X for the 5:53 train" when the train is predicted
+   for 6:00. Two things go wrong for the user:
+   - They wait on the platform longer than told.
+   - The **home ETA** (`t.arrive + park_walk + drive`) is the timetable arrival at UCTY, so it's off by the same delay.
+2. **A train that's "already gone" by the timetable is dropped even if it's late.** `to_home` filters
+   `t.depart >= at_platform` on timetable times. A train 9 min late is still catchable, but the bot skips to
+   the next one 20 min later. On bart.gov it's still listed.
+3. **After 7:33 PM every trip has a transfer, and both legs are timetable-only.** A late first leg can turn
+   the 16 min Bay Fair wait into a missed connection and a 20 min later arrival. Nothing in the bot can see
+   that. Its "📡 Live" line only covers the *boarding* station (CIVC), not the transfer.
+4. **Alerts don't move with the train.** The evening alert fires `lead` minutes before the *timetable*
+   leave time, so a late train means an alert that's too early (A1/A6).
+5. **The +~1 min baseline offset (A2) applies here too.** Even trains BART calls on time were predicted ~1 min after
+   the timetable at CIVC and UCTY. So bart.gov's "N min" is usually a minute later than the bot's time.
+
+### What would fix it for this route
+
+The GTFS-RT approach in §4, with particular attention to:
+- predicted departure at CIVC for the leave-office time, and **predicted arrival at UCTY** for the home ETA;
+- keeping a timetable-departed train if its prediction is still catchable;
+- for transfer itineraries, checking the predicted CIVC→BAYF/12TH arrival against the connecting train's
+  predicted departure, and re-planning if the connection breaks.
+
+To confirm the peak-hour size of the gap, a small logger on bravo could snapshot
+`tripupdate.aspx` once a minute from 5 to 8 PM on commute days. It would record predicted vs timetable times
+for eastbound CIVC departures and UCTY arrivals.
 
 ---
 
