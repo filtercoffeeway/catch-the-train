@@ -12,6 +12,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+# decoding feed snapshots (python -m catchthetrain.feedanalyze); the logger itself needs only httpx
+feedlog = ["gtfs-realtime-bindings>=1.0"]
 
 [project.scripts]
 catchthetrain = "catchthetrain.__main__:main"

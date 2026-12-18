@@ -16,3 +16,6 @@ __pycache__/
 .idea/
 .DS_Store
 commutehelper-state.json*
+
+# Local copies of feed-logger snapshots
+feedlog/

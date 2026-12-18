@@ -2,11 +2,21 @@
 # Deploy CatchTheTrain to a Pi over ssh. Rerunnable.
 #   deploy/deploy.sh bravo            code, venv, unit, restart
 #   deploy/deploy.sh bravo --seed-db  also copy the local catchthetrain.db (only if the Pi has none)
+#   deploy/deploy.sh bravo --feedlog  also install + enable the GTFS-RT feed logger timer
+#                                     (once enabled, later plain deploys keep its unit files up to date)
 # /etc/catchthetrain/env is created from the local .env on first run and never overwritten.
 set -euo pipefail
 
-HOST=${1:?usage: deploy.sh <host> [--seed-db]}
-SEED_DB=${2:-}
+HOST=${1:?usage: deploy.sh <host> [--seed-db] [--feedlog]}
+shift
+SEED_DB=; FEEDLOG=
+for arg in "$@"; do
+  case $arg in
+    --seed-db) SEED_DB=--seed-db ;;
+    --feedlog) FEEDLOG=1 ;;
+    *) echo "unknown option: $arg" >&2; exit 2 ;;
+  esac
+done
 cd "$(dirname "$0")/.."
 
 ssh "$HOST" 'id catchthetrain >/dev/null 2>&1 || sudo useradd --system --home-dir /var/lib/catchthetrain --shell /usr/sbin/nologin catchthetrain
@@ -46,3 +56,12 @@ ssh "$HOST" 'cd /opt/catchthetrain
   sudo systemctl restart catchthetrain
   sleep 3
   systemctl is-active catchthetrain; systemctl is-enabled catchthetrain'
+
+# Feed logger (optional): install + enable with --feedlog; if already enabled, refresh its unit files.
+ssh "$HOST" "FEEDLOG=$FEEDLOG; cd /opt/catchthetrain"'
+  if [ -n "$FEEDLOG" ] || systemctl is-enabled --quiet catchthetrain-feedlog.timer 2>/dev/null; then
+    sudo cp deploy/catchthetrain-feedlog.service deploy/catchthetrain-feedlog.timer /etc/systemd/system/
+    sudo systemctl daemon-reload
+    sudo systemctl enable --now catchthetrain-feedlog.timer
+    systemctl list-timers --no-pager catchthetrain-feedlog.timer
+  fi'

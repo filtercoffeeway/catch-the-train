@@ -1,0 +1,15 @@
+[Unit]
+Description=Save one snapshot of BART's GTFS-Realtime feed (CatchTheTrain feed logger)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=catchthetrain
+Group=catchthetrain
+Environment=FEEDLOG_DIR=/var/lib/catchthetrain/feedlog
+Environment=FEEDLOG_KEEP_DAYS=30
+StateDirectory=catchthetrain
+WorkingDirectory=/var/lib/catchthetrain
+ExecStart=/opt/catchthetrain/.venv/bin/python -m catchthetrain.feedlog --only-in-window
+TimeoutStartSec=50
