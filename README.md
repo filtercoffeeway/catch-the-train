@@ -84,7 +84,7 @@ Skip this section if you're using the hosted bot. Hosting your own copy means ru
 |---|---|---|
 | `TELEGRAM_TOKEN` | required | Bot token from @BotFather |
 | `BART_KEY` | BART's public key | BART API key |
-| `DB_PATH` | `catchthetrain.db` | SQLite file with all users' data |
+| `DB_PATH` | `catchthetrain.db` | SQLite file with all users' data. BART's GTFS timetable is cached as `google_transit.zip` in the same directory |
 | `MAX_USERS` | `50` | New sign-ups are refused beyond this many users |
 
 Only run one copy per bot token: Telegram lets only one process poll at a time.
@@ -141,7 +141,7 @@ Back up `catchthetrain.db` to keep users' settings.
  Telegram  ◄── long polling (outbound HTTPS only) ──  bot process (Raspberry Pi / VM)
                                                         ├─ handlers: commands, buttons, setup wizard
                                                         ├─ alert job: every minute, per user
-                                                        ├─ planner  ──► BART schedule + real-time API
+                                                        ├─ planner  ──► BART schedule API + GTFS / GTFS-Realtime
                                                         └─ SQLite: one row per user (settings + today's state)
 ```
 - **Polling, not webhooks**: the bot asks Telegram for new messages, so it needs no
@@ -153,6 +153,13 @@ Back up `catchthetrain.db` to keep users' settings.
   only users on a commute day and inside an alert window get a BART lookup. A user
   stops being checked for the rest of that window once they tap **I'm leaving** or
   **Not today**.
+- **Live predictions**: itineraries come from BART's Legacy `sched.aspx` timetable. For
+  trains in the next ~90 min, each leg is matched to its trip in BART's static GTFS and
+  its times replaced with the predicted timestamps from BART's GTFS-Realtime feed (the
+  same predictions bart.gov shows). Cancelled trains and transfers that no longer
+  connect are dropped; late trains are still offered after their timetable time. The
+  feed is cached for 20 s and shared by all users; if it or the timetable is
+  unavailable, plans use the timetable. See `docs/bart-api-investigation.md`.
 
 ## Layout
 ```
@@ -162,7 +169,10 @@ catchthetrain/
   profile.py    a user's commute settings + answer parsers
   settings.py   setup wizard questions and the /settings summary
   stations.py   BART station catalog, lookup by code or name
-  bart.py       BART schedule + real-time departures client
+  bart.py       BART Legacy API client: schedule itineraries (with legs) + live departures
+  gtfs.py       BART static GTFS timetable: trip matching, one-transfer search, daily refresh
+  realtime.py   GTFS-Realtime TripUpdates client with a short shared cache
+  predict.py    lays predictions over planned trips (cancellations, missed transfers, eBART)
   planner.py    leave-by calculations for both directions
   alerts.py     which alert windows are open, and when an alert is due
   state.py      SQLite store: profiles, car location, today's alert progress

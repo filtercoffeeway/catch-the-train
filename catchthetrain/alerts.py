@@ -22,7 +22,9 @@ def open_windows(p: Profile, now: datetime) -> list[tuple[str, datetime, datetim
 
 
 def key(direction: str, o: Option) -> str:
-    return f"{direction}|{o.station}|{o.trip.depart:%H:%M}"
+    """Identifies the train, not its current prediction: keyed on the timetable departure so a train
+    whose predicted time moves between ticks is alerted once, not twice (or never)."""
+    return f"{direction}|{o.station}|{o.trip.planned_depart:%H:%M}"
 
 
 def due(direction: str, opts: list[Option], now: datetime, start: datetime, end: datetime,

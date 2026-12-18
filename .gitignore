@@ -4,6 +4,7 @@ catchthetrain-state.json*
 *.db
 *.db-wal
 *.db-shm
+google_transit.zip*
 
 # Python
 .venv/
